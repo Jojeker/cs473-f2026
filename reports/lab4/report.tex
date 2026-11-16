@@ -135,20 +135,20 @@ While this makes fetching more efficient, it trades memory for ease of access. I
 \texttt{\_\_packed} is a macro for the \texttt{\_\_attiibute\_\_((packed))} compiler extension in Clang/GCC, that removes the padding within a struct.
 It does so by forcing the alignment of struct members to be one byte.
 
-This is useful for two applications: for over-the-wire transfers, in networking and for raising densigty in constrained memory such as caches.
+This is useful for two applications: for over-the-wire transfers, in networking and for raising density in constrained memory such as caches.
 
 \question{Explain the memory layout of \texttt{item\_t} with and without \texttt{\_\_packed} and for \texttt{PARAM\_DATALEN} $ \in \{1, 2, 3, 4\}$. }
 
 The OR1300 is a 32-bit architecture with 4 byte fetches, so \texttt{item\_t} inherits an alignment of 4 bytes from its \texttt{uint32\_t} member, which is important to this question.
 
 If we are not packing, then regardless of the given size of \texttt{PARAM\_DATALEN}, the struct \texttt{item\_t}'s size will be 8 bytes due to padding at the end of the struct. 
-If we use packing, the struct size is 5,6,7,8 for \texttt{PARAM\_DATALEN} $ \in \{1, 2, 3, 4\}$ respectively due to missing padding at the end of the struct.
+If we use packing, the struct size is 5,6,7,8 for $\texttt{PARAM\_DATALEN},d  \in \{1, 2, 3, 4\}$ respectively due to missing padding at the end of the struct.
 For both, padding and size do not affect the ordering of the struct. 
 So first there is \texttt{uint32\_t id} in bytes 0 to 3 followed by \texttt{char data[PARAM\_DATALEN]} in bytes $4$ to $3+d$ and padding in $4+d$ to $7$ (if padding is applied). 
 
 \question{Explain the memory layout of the \texttt{item\_t} array with and without \texttt{\_\_packed} and for \texttt{PARAM\_DATALEN} $ \in \{1, 2, 3, 4\}$. }
 
-\textbf{Unpacked.} The struct size is 8 bytes, so the array elements are starting at multiples of 8 bytes. Array entries are placed in strides of 8, multiples of 4, so every \texttt{id} lands on a 4-byte aligned address and the \texttt{id} in \texttt{items\_find()} can be fetched in a single-word fetch operation.
+\textbf{Unpacked.} The struct size is 8 bytes, so the array elements are starting at multiples of 8 bytes. Array entries are placed in strides of 8, which is a multiple of 4, so every \texttt{id} lands on a 4-byte aligned address and the \texttt{id} in \texttt{items\_find()} can be fetched in a single-word fetch operation.
 2 elements take 16 bytes of storage.
 
 
