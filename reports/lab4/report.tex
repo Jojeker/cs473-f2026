@@ -1,0 +1,381 @@
+%=======================================================================
+%  SPSoC WS 2026 -- Lab 4: Caches
+%  Single-column lab report template
+%  Build:  latexmk -pdf report.tex      (or: pdflatex report.tex  x2)
+%=======================================================================
+\documentclass[11pt,a4paper,onecolumn]{article}
+
+%----------------------------- packages -------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm,top=3.0cm,headheight=26pt,headsep=12pt]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks,colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+
+%-------------------------- report metadata ---------------------------
+% Edit these four lines -- everything else picks them up automatically.
+\newcommand{\coursename}{SPSoC}
+\newcommand{\coursesemester}{WS 2026}
+\newcommand{\labtitle}{Lab 4: Caches}
+\newcommand{\authorA}{Lisa Suzuki (408471)}
+\newcommand{\authorB}{Eduard Vlad (374438)}
+
+%------------------------------ header --------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Rule on top, then the header line: course (two lines) on the left,
+% the lab title in the middle, the two authors with their SCIPERs on the right.
+\newcommand{\headleft}{\footnotesize\textbf{\coursename}\\[1pt]\footnotesize\coursesemester}
+\newcommand{\headmid}{\raisebox{0.45\baselineskip}[0pt][0pt]{\footnotesize\labtitle}}
+\newcommand{\headright}{\footnotesize\authorA\\[1pt]\footnotesize\authorB}
+
+\fancyhead[L]{\headleft}
+\fancyhead[C]{\headmid}
+\fancyhead[R]{\headright}
+\fancyfoot[C]{\footnotesize\thepage}
+
+% Same header on the first page.
+\fancypagestyle{plain}{%
+  \fancyhf{}
+  \renewcommand{\headrulewidth}{0.4pt}
+  \fancyhead[L]{\headleft}
+  \fancyhead[C]{\headmid}
+  \fancyhead[R]{\headright}
+  \fancyfoot[C]{\footnotesize\thepage}
+}
+
+%------------------------- question subsections -----------------------
+% Questions are subsections:  \question{Short title}  ->  "Question 3 -- Short title"
+\newcounter{question}
+\newcommand{\question}[1]{%
+  \refstepcounter{question}%
+  \subsection*{Question \thequestion\ --- #1}%
+  \addcontentsline{toc}{subsection}{Question \thequestion\ --- #1}%
+}
+% Optional: restate the question text in italics before answering.
+\newcommand{\qtext}[1]{\par\noindent\textit{#1}\par\medskip}
+
+%------------------------------ listings ------------------------------
+\definecolor{codegray}{gray}{0.95}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codegray},
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=8pt,
+  breaklines=true, frame=single, framerule=0pt,
+  showstringspaces=false, tabsize=2,
+  captionpos=b,
+}
+
+
+%------------------------- OR1K assembly style ------------------------
+\lstdefinelanguage{OR1K}{
+  alsoletter={.},
+  morecomment=[l]{\#},
+  morekeywords={l.lwz,l.lbz,l.lhz,l.sw,l.sb,l.sh,l.add,l.addi,l.or,l.ori,
+                l.sll,l.srl,l.sra,l.and,l.andi,l.xor,l.movhi,l.sfne,l.sfeq,
+                l.sfleu,l.sfgtu,l.bf,l.bnf,l.j,l.jal,l.jr,l.nop,l.mtspr,l.mfspr},
+  sensitive=true,
+}
+\lstdefinestyle{asm}{
+  language=OR1K,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  emph={r0,r1,r2,r3,r9,r11,r17,r19,r21,r23,r25},
+  emphstyle=\color{red!55!black},
+  numbers=none, frame=single, framerule=0.4pt, backgroundcolor=\color{codegray},
+  xleftmargin=0pt, framexleftmargin=2pt, aboveskip=2pt, belowskip=2pt,
+}
+
+%------------------------------ title ---------------------------------
+\title{\vspace{-1.0cm}\textbf{\labtitle}\\[2pt]\large \coursename\ --- \coursesemester}
+\author{\authorA \quad\textbullet\quad \authorB}
+\date{\today}
+
+%=======================================================================
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+%=======================================================================
+\section{Question 1}
+
+\question{What does the \texttt{\_\_packed} modifier do?}
+
+By default, modern compilers lay out structs in a way which makes access to struct members cheap for their Instruction Set Architecture.
+Memory fetches are e.g. in 4 bytes for 32-bit architectures or 8 bytes for 64-bit architectures (OR1300 has 32-bit, 4 byte fetches).
+
+However, memory structs, which have data types that are smaller then these fetches might leave unused bytes. 
+To keep memory struct member access cheap, the compiler pads struct members, so they are multiples of their own size (e.g. 2 bytes for \texttt{short} and 4 bytes for \texttt{int}). 
+
+While this makes fetching more efficient, it trades memory for ease of access. If a member is unaligned, the compiler has to emit several narrower fetches and reconstruct the value with shifts, which costs extra CPU cycles.
+
+\texttt{\_\_packed} is a macro for the \texttt{\_\_attiibute\_\_((packed))} compiler extension in Clang/GCC, that removes the padding within a struct.
+It does so by forcing the alignment of struct members to be one byte.
+
+This is useful for two applications: for over-the-wire transfers, in networking and for raising densigty in constrained memory such as caches.
+
+\question{Explain the memory layout of \texttt{item\_t} with and without \texttt{\_\_packed} and for \texttt{PARAM\_DATALEN} $ \in \{1, 2, 3, 4\}$. }
+
+The OR1300 is a 32-bit architecture with 4 byte fetches, so \texttt{item\_t} inherits an alignment of 4 bytes from its \texttt{uint32\_t} member, which is important to this question.
+
+If we are not packing, then regardless of the given size of \texttt{PARAM\_DATALEN}, the struct \texttt{item\_t}'s size will be 8 bytes due to padding at the end of the struct. 
+If we use packing, the struct size is 5,6,7,8 for \texttt{PARAM\_DATALEN} $ \in \{1, 2, 3, 4\}$ respectively due to missing padding at the end of the struct.
+For both, padding and size do not affect the ordering of the struct. 
+So first there is \texttt{uint32\_t id} in bytes 0 to 3 followed by \texttt{char data[PARAM\_DATALEN]} in bytes $4$ to $3+d$ and padding in $4+d$ to $7$ (if padding is applied). 
+
+\question{Explain the memory layout of the \texttt{item\_t} array with and without \texttt{\_\_packed} and for \texttt{PARAM\_DATALEN} $ \in \{1, 2, 3, 4\}$. }
+
+\textbf{Unpacked.} The struct size is 8 bytes, so the array elements are starting at multiples of 8 bytes. Array entries are placed in strides of 8, multiples of 4, so every \texttt{id} lands on a 4-byte aligned address and the \texttt{id} in \texttt{items\_find()} can be fetched in a single-word fetch operation.
+2 elements take 16 bytes of storage.
+
+
+\textbf{Packed.} The struct size is $4+d$ bytes, so the array elements shift for all cases $d \neq 4$. For $d = 4$ the layout is identical to the unpacked case. Strides are 5, 6
+and 7 for $d \in \{1,2,3\}$: with stride 5 and 7 only every fourth
+\texttt{id} is 4-byte aligned, with stride 6 every second. Because
+\texttt{\_\_packed} sets the struct alignment to one byte, however, the
+compiler cannot prove alignment for any element and reconstructs
+\texttt{id} from 4 single-byte loads throughout.
+2 elements take $2\cdot(4+d)$ bytes of storage.
+
+\question{How does \texttt{\_\_packed} affect the number of cache misses? Why?}
+
+Packing reduces \texttt{sizeof(item\_t)}, so the array \texttt{items} spans
+fewer cache lines and the linear scan in \texttt{items\_find()} touches fewer
+of them.
+
+After \texttt{dcache\_flush()}, \texttt{items\_find()} scans the array once,
+so the misses just count the \SI{32}{\byte} lines it covers:
+$\lceil \texttt{PARAM\_COUNT} \cdot \texttt{sizeof(item\_t)} / 32 \rceil$.
+Packing shrinks \texttt{sizeof(item\_t)}, so fewer lines and fewer misses:
+at $\texttt{PARAM\_COUNT} = 256$, $d = 17$ the struct goes from \SI{24}{\byte}
+to \SI{21}{\byte} and the misses from 193 to 169.
+
+
+\question{What is the cache line size for the data cache? Explain your approach.}
+
+For the unpacked struct the number of misses grows with \texttt{PARAM\_DATALEN} up to $d = 24$ and then stays constant at 257 (for $\texttt{PARAM\_COUNT} = 256$), even though the struct keeps growing.
+At $d = 25$ the struct size is $4 + 25 = 29$ bytes, which the trailing
+padding rounds up to 32.
+
+This is the point where \texttt{sizeof(item\_t)} reaches the line
+size: from there on every element is at least one line apart, so each
+\texttt{id} read by \texttt{items\_find()} falls into a line and
+the scan costs one miss per element regardless of how much larger the struct
+becomes. The miss count can then only saturate once the struct reaches
+the line size, and it saturates at 32 bytes, so the data cache line is
+\SI{32}{\byte}.
+
+\question{How does \texttt{\_\_packed} affect the generated assembly code size? Why?}
+
+Diffing the generated assembly of the two variants shows where the extra
+instructions come from. Loading \texttt{id} is a single word access in the
+default layout:
+%
+\begin{lstlisting}[style=asm]
+l.lwz    r17, 0(r17)        # load id
+\end{lstlisting}
+%
+whereas the packed variant reconstructs the same value byte by byte:
+%
+\begin{lstlisting}[style=asm]
+l.lbz    r19, 0(r17)        # byte 0
+l.ori    r21, r0, 24
+l.sll    r19, r19, r21      #   << 24
+l.lbz    r21, 1(r17)        # byte 1
+l.ori    r25, r0, 16
+l.sll    r21, r21, r25      #   << 16
+l.or     r19, r21, r19
+l.lbz    r21, 2(r17)        # byte 2
+l.ori    r25, r0, 8
+l.sll    r21, r21, r25      #   << 8
+l.or     r19, r21, r19
+l.lbz    r17, 3(r17)        # byte 3
+l.or     r17, r17, r19
+\end{lstlisting}
+%
+Four byte loads, three shifts, three ORs, and three l.ori materialise the shift amounts 24/16/8. The compiler is reassembling a 32-bit word by hand because it is no longer allowed to assume the address is word-aligned. Byte 0 shifted left by 24 confirms big-endian.
+
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering\small Default layout\par\vspace{2pt}
+    \lstinputlisting[style=asm]{listings/unpacked.s}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.47\linewidth}
+    \centering\small \texttt{\_\_packed}\par\vspace{2pt}
+    \lstinputlisting[style=asm]{listings/packed.s}
+  \end{minipage}
+  \caption{Body of the search loop of \texttt{items\_find()} for
+           \texttt{PARAM\_COUNT} $= 16$, \texttt{PARAM\_DATALEN} $= 1$.
+           The single \texttt{l.lwz} that loads \texttt{id} is replaced by four
+           \texttt{l.lbz} byte loads with shift/or reconstruction.}
+  \label{fig:asmdiff}
+\end{figure}
+
+\question{What accesses in function \texttt{node\_count} cause cache misses? Why?}
+
+In the function we perform two accesses per node, one to \texttt{id} and one
+to \texttt{next}. Since \texttt{sizeof(node\_t)} is \SI{64}{\byte} and the array
+is declared \texttt{\_\_aligned(sizeof(node\_t))}, every node starts on a line
+boundary and covers exactly two of the \SI{32}{\byte} lines. The \SI{52}{\byte}
+\texttt{data} array sits between the two members we read, so \texttt{id} lies at
+offset~0 in the first line whereas \texttt{next} lies at offset~56 in the
+second. The two accesses therefore always fall into different lines and every
+node costs two misses, although only \SI{8}{\byte} of the \SI{64}{\byte}
+fetched are actually used.
+
+These are compulsory misses rather than thrashing: the 16 nodes occupy
+\SI{1}{\kilo\byte}, which fits in the \SI{4}{\kilo\byte} cache, the cache is
+flushed immediately before the measurement, and each node is visited exactly
+once, so no line is ever evicted and re-fetched.
+
+\question{Propose a strategy to decrease the number data cache misses caused by function \texttt{node\_count}.}
+
+The solution to the above problem is to put both accesses in the same cache line. 
+In order to do this, we propose to reorder the struct members, so that \texttt{data} comes in last.
+
+The output of the board is the following
+
+\begin{lstlisting}
+Task 1: dcache misses:         26
+\end{lstlisting}
+
+We reduced the misses from formerly 43 to 26.
+
+\begin{lstlisting}[style=asm]
+struct node_t {
+    /** @brief Node ID. */
+    unsigned id;
+
+    /** @brief The next node. */
+    node_t* next;
+
+    /** @brief The previous node. */
+    node_t* prev;
+
+    /** @brief Node data. */
+    char data[NODE_DATALEN];
+};
+
+\end{lstlisting}
+
+
+
+\question{What is the source of data cache misses in function \texttt{item\_find}? Explain.}
+
+The \texttt{id} and the \texttt{data} are colocated in the struct.
+Whenever we iterate over all the entries, we fetch \texttt{id}, and with it a 32-byte \texttt{data} entry.
+Since \texttt{data} itself is a 32-bytes array, we spread out every \texttt{id} over one cache line.
+
+
+\question{Propose a strategy to decrease the number data cache misses caused by function \texttt{items\_find}.}
+
+The fix is to put the struct to have a data pointer and the data inside a heap chunk.
+
+\begin{lstlisting}
+struct item_t {
+    unsigned id;
+    char* data;  /* alloc()ed in item_init */
+
+};
+\end{lstlisting}
+
+This way, we do not store 36 bytes per item but 8 bytes, which allows us to store up to 4 entries per cache line.
+We go from 17 dcache misses to 5.
+\begin{lstlisting}
+Task 2: dcache misses:          5
+\end{lstlisting}
+
+\question{Explain the terms row-major and column-major order. Which approach is used in C?}
+
+A two-dimensional array \texttt{m} with $M$ rows and $N$ columns has to be
+mapped onto one-dimensional memory, and the two conventions differ in which
+index varies fastest. 
+In \emph{row-major} the elements of a row are stored contiguously, so
+\texttt{m[i][j]} lies at offset $(i \cdot N + j)$ elements from the base and
+consecutive $j$ are neighbours in memory. 
+In \emph{column-major} the columns are contiguous instead, placing \texttt{m[i][j]} at $(j \cdot M + i)$ so that consecutive $i$ are neighbours. 
+\textbf{C uses row-major}, which is why the rightmost index is the one that should vary in the innermost loop.
+
+
+\question{What accesses cause cache misses in function \texttt{multiply}?}
+
+Almost all misses come from \texttt{matrix}. C is row-major, but the inner
+loop varies the row index $i$, so consecutive accesses are
+$\texttt{MATRIX\_N} \cdot \texttt{sizeof(elem\_t)} = \SI{1}{\kilo\byte}$
+apart and each lands in a new line. With \SI{256}{\kilo\byte} of matrix
+against a \SI{4}{\kilo\byte} cache nothing is reused, giving one miss per
+access, $256^2 = 65536$ in total.
+
+The vectors are cheaper: \texttt{in\_vector[j]} is indexed by the outer loop
+and read only 256 times, and \texttt{out\_vector} (\SI{1}{\kilo\byte},
+32~lines) mostly stays in the cache because the \SI{1}{\kilo\byte} column stride
+equals the way size, so a whole column maps to a single set and disturbs only
+1 of the 32 sets.
+
+\question{Propose a strategy to decrease the number of data cache misses caused by function \texttt{multiply}.}
+
+We exploit the fact that addition is associative, and do row-based multiplication.
+We essentially change the loops so the innermost index changes most frequently.
+
+The matrix stride drops from 1024 B to 4 B, so 8 elements share each 32-byte line, we go from 65536 to 8192 misses, an 8× reduction, just in terms of matrix accesses.
+
+The total misses go from 65893 to 8257.
+
+\begin{lstlisting}
+Task 3: dcache misses:       8257
+\end{lstlisting}
+
+\question{Why does not the bouncing ball work as expected?}
+
+The LED controller is an MMIO device, and \texttt{init\_leds()}
+relocates it from \texttt{LEDS\_OLD\_BASE} to \texttt{LEDS\_NEW\_BASE}, which
+lies in the cacheable part of the address space. 
+Since \texttt{init\_dcache()} enables the data cache in write-back mode, the stores
+to \texttt{leds[index]} are absorbed by a cache line and are only propagated
+to the device when that line is evicted or flushed. 
+
+\texttt{volatile} binds the compiler (no eliding, reordering or register-allocating), not the cache, which is a property of the address range.
+
+The LED frame buffer has $12 \times 9 = 108$ words, i.e.\ \SI{432}{\byte}, which fits inside the \SI{4}{\kilo\byte} cache, so the lines are never evicted and the writes never reach the hardware.
+
+\question{Propose two approaches to fix the behavior.}
+
+\textbf{First Approach.} We use the \texttt{LEDS\_OLD\_BASE}, which lives in the uncached range. This way, the cache does not interfere with the MMIO region, which anyways should not be cached.
+
+
+\noindent \textbf{Second Approach.} We configure the data cache as
+\texttt{CACHE\_WRITE\_THROUGH} instead of \texttt{CACHE\_WRITE\_BACK} in
+\texttt{init\_dcache()}. The cache stays enabled, but every store is
+propagated to memory immediately, so the writes reach the device even in
+the cached region.
+
+We decide to use the old base for brevity.
+
+\end{document}
+
+
