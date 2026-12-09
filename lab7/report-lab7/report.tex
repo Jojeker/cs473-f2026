@@ -1,0 +1,140 @@
+%=======================================================================
+%  SPSoC WS 2026 -- Lab 7: Coroutines
+%  Single-column lab report template
+%  Build:  latexmk -pdf report.tex      (or: pdflatex report.tex  x2)
+%=======================================================================
+\documentclass[11pt,a4paper,onecolumn]{article}
+
+%----------------------------- packages -------------------------------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm,top=3.0cm,headheight=26pt,headsep=12pt]{geometry}
+
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks,colorlinks=true,linkcolor=black,citecolor=black,urlcolor=blue]{hyperref}
+
+%-------------------------- report metadata ---------------------------
+% Edit these four lines -- everything else picks them up automatically.
+\newcommand{\coursename}{SPSoC}
+\newcommand{\coursesemester}{WS 2026}
+\newcommand{\labtitle}{Lab 7: Coroutines}
+\newcommand{\authorA}{Lisa Suzuki (408471)}
+\newcommand{\authorB}{Eduard Vlad (374438)}
+
+%------------------------------ header --------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% Rule on top, then the header line: course (two lines) on the left,
+% the lab title in the middle, the two authors with their SCIPERs on the right.
+\newcommand{\headleft}{\footnotesize\textbf{\coursename}\\[1pt]\footnotesize\coursesemester}
+\newcommand{\headmid}{\raisebox{0.45\baselineskip}[0pt][0pt]{\footnotesize\labtitle}}
+\newcommand{\headright}{\footnotesize\authorA\\[1pt]\footnotesize\authorB}
+
+\fancyhead[L]{\headleft}
+\fancyhead[C]{\headmid}
+\fancyhead[R]{\headright}
+\fancyfoot[C]{\footnotesize\thepage}
+
+% Same header on the first page.
+\fancypagestyle{plain}{%
+  \fancyhf{}
+  \renewcommand{\headrulewidth}{0.4pt}
+  \fancyhead[L]{\headleft}
+  \fancyhead[C]{\headmid}
+  \fancyhead[R]{\headright}
+  \fancyfoot[C]{\footnotesize\thepage}
+}
+
+%------------------------- question subsections -----------------------
+% Questions are subsections:  \question{Short title}  ->  "Question 3 -- Short title"
+\newcounter{question}
+\newcommand{\question}[1]{%
+  \refstepcounter{question}%
+  \subsection*{Question \thequestion\ --- #1}%
+  \addcontentsline{toc}{subsection}{Question \thequestion\ --- #1}%
+}
+% Optional: restate the question text in italics before answering.
+\newcommand{\qtext}[1]{\par\noindent\textit{#1}\par\medskip}
+
+%------------------------------ listings ------------------------------
+\definecolor{codegray}{gray}{0.95}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codegray},
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=8pt,
+  breaklines=true, frame=single, framerule=0pt,
+  showstringspaces=false, tabsize=2,
+  captionpos=b,
+}
+
+
+%------------------------- OR1K assembly style ------------------------
+\lstdefinelanguage{OR1K}{
+  alsoletter={.},
+  morecomment=[l]{\#},
+  morekeywords={l.lwz,l.lbz,l.lhz,l.sw,l.sb,l.sh,l.add,l.addi,l.or,l.ori,
+                l.sll,l.srl,l.sra,l.and,l.andi,l.xor,l.movhi,l.sfne,l.sfeq,
+                l.sfleu,l.sfgtu,l.bf,l.bnf,l.j,l.jal,l.jr,l.nop,l.mtspr,l.mfspr},
+  sensitive=true,
+}
+\lstdefinestyle{asm}{
+  language=OR1K,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}\itshape,
+  emph={r0,r1,r2,r3,r9,r11,r17,r19,r21,r23,r25},
+  emphstyle=\color{red!55!black},
+  numbers=none, frame=single, framerule=0.4pt, backgroundcolor=\color{codegray},
+  xleftmargin=0pt, framexleftmargin=2pt, aboveskip=2pt, belowskip=2pt,
+}
+
+%------------------------------ title ---------------------------------
+\title{\vspace{-1.0cm}\textbf{\labtitle}\\[2pt]\large \coursename\ --- \coursesemester}
+\author{\authorA \quad\textbullet\quad \authorB}
+\date{\today}
+
+%=======================================================================
+\begin{document}
+\maketitle
+\thispagestyle{plain}
+
+%=======================================================================
+\section{Part 1}
+\question{Briefly explain the difference between the following concepts:}
+\question{Compare and relate the program output with the program source code \texttt{src/part1.c}.
+Explain the role of each \texttt{coro\_} function call.}
+
+Fig.~\ref{fig:part1-output} shows the program output.
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=0.8\linewidth]{part1-output.pdf}
+  \caption{The program output of \texttt{src/part1.c}.}
+  \label{fig:part1-output}
+\end{figure}
+
+
+
+\end{document}
+
+
