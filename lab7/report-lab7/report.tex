@@ -74,6 +74,9 @@
 % Optional: restate the question text in italics before answering.
 \newcommand{\qtext}[1]{\par\noindent\textit{#1}\par\medskip}
 
+%------------------------------ texttt ------------------------------
+\DeclareRobustCommand{\code}[1]{\texttt{\detokenize{#1}}}
+
 %------------------------------ listings ------------------------------
 \definecolor{codegray}{gray}{0.95}
 \lstset{
@@ -120,21 +123,89 @@
 \thispagestyle{plain}
 
 %=======================================================================
-\section{Part 1}
+\section{Part 1: Coroutine}
 \question{Briefly explain the difference between the following concepts:}
-\question{Compare and relate the program output with the program source code \texttt{src/part1.c}.
-Explain the role of each \texttt{coro\_} function call.}
+\question{Compile and execute the project.
+Compare and relate the program output with the program source code \code{src/part1.c}.
+Explain the role of each \code{coro_} function call.}
+\label{q:part1}
 
 Fig.~\ref{fig:part1-output} shows the program output.
 \begin{figure}[h!]
   \centering
-  \includegraphics[width=0.8\linewidth]{part1-output.pdf}
-  \caption{The program output of \texttt{src/part1.c}.}
+  \includegraphics[width=0.8\linewidth]{figure/part1-output.pdf}
+  \caption{The program output of \code{src/part1.c}.}
   \label{fig:part1-output}
 \end{figure}
 
+We track the output line by line and explain the relation to the program,
+adding some background if necessary.
 
+\code{part1} runs and prints \code{Part 1: Coroutines}.
+\code{coro_glinit} sets r10 to 0, which is important for \code{coro_resume}
+that first ensures there is no coroutine running at the time.
+
+A coroutine keeps its state in a struct \code{coro_data}
+which consists of five fields:
+\begin{itemize}
+  \item \code{coro_sp} stores the coroutine's saved stack pointer;
+  \item \code{caller_sp} stores the stack pointer to the caller,
+        which is used when the control returns from the coroutine to the caller;
+  \item \code{arg} stores the argument given to \code{coro_init};
+  \item \code{complete} stores the flag set to 1 if the coroutine is completed, to 0 otherwise;
+  \item \code{result} stores the resulting value passed to \code{coro_return}.
+\end{itemize}
+
+\code{coro_init} initializes a coroutine which uses \code{stack0} as its stack.
+The initial \code{coro_sp} is set at the memory address of the stack plus the stack size,
+then 12 words, 4 bytes each are reserved for \code{coro_switch},
+which we explain in detail in Q.~\ref{q:coro-switch}.
+Then all values of \code{coro_data} are initialized accordingly.
+
+\code{coro_data} checks whether the caller or the coroutine calls it.
+The caller explicitly passes the stack,
+while the coroutine passes \code{NULL}, and \code{CORO_SELF} finds the stack through r10.
+Then it returns a pointer to the data region right after the header of \code{coro_data}.
+\code{part1} writes 0xAAAABEEF into this region, 
+so \code{test_fn} prints \code{data = 0xaaaabeef} when it reads the region back with \code{coro_data(NULL)}.
+
+The caller's for loop iterates 9 times.
+In each iteration, it prints \code{func = part1} and calls \code{coro_resume}.
+The first resume starts \code{test_fn}, and later resumes continue it from which it yielded last time.
+
+\code{test_fn} first prints \code{func = test_fn, data = 0xaaaabeef}.
+Its for loop iterates 4 times.
+In each iteration,
+it prints the argument obtained by \code{coro_arg}
+(e.g., \code{func = test_fn, i = 0, arg = 0xdeadbeef})
+and calls \code{coro_yield}
+which transfers the control back to the caller through \code{coro_switch}.
+\code{part1} again prints \code{func = part1} and calls \code{coro_resume}.
+This time, the coroutine continues \code{test_fn} right after the point it yielded.
+\code{test_fn} evaluates \code{f(15 + i)}:
+\code{f} prints \code{func = f, x = 15} and yields again, this time from inside \code{f}.
+After the next resume, \code{f} returns \code{60 + x},
+and \code{test_fn} prints \code{func = test_fn, f(15 + i) = 75}.
+Therefore, each iteration yields twice, and the 4 iterations take 8 resumes.
+The 9th resume lets \code{test_fn} print the last value and \code{done.},
+and call \code{coro_return((void*)10)}, which flags the coroutine as completed
+with the result 10 and transfers the control back to \code{part1}.
+
+\code{coro_completed} checks the flag, \code{complete}.
+If it suggests the coroutine is completed,
+its result is printed.
+
+\question{Explain how \code{coro_resume}, \code{coro_yield},
+and \code{coro_return} are implemented.
+These functions are defined in \code{src/coro/coro.c}.}
+\label{q:coros}
+
+\question{What is the intended role of processor register r10 according to the architecture
+manual? What purpose does it serve in the coroutine library implementation?}
+
+\question{Explain how \code{coro_switch} is implemented. 
+What registers does it save? 
+It is declared in \code{src/coro/coro.c} and defined in \code{src/coro/coro.s}.}
+\label{q:coro-switch}
 
 \end{document}
-
-
