@@ -138,12 +138,9 @@ Fig.~\ref{fig:part1-output} shows the program output.
   \label{fig:part1-output}
 \end{figure}
 
-We track the output line by line and explain the relation to the program,
-adding some background if necessary.
-
-\code{part1} runs and prints \code{Part 1: Coroutines}.
+First, \code{part1} runs and prints \code{Part 1: Coroutines}.
 \code{coro_glinit} sets r10 to 0, which is important for \code{coro_resume}
-that first ensures there is no coroutine running at the time.
+that ensures there is no coroutine running at the time.
 
 A coroutine keeps its state in a struct \code{coro_data}
 which consists of five fields:
@@ -171,29 +168,26 @@ so \code{test_fn} prints \code{data = 0xaaaabeef} when it reads the region back 
 
 The caller's for loop iterates 9 times.
 In each iteration, it prints \code{func = part1} and calls \code{coro_resume}.
-The first resume starts \code{test_fn}, and later resumes continue it from which it yielded last time.
+The first resume starts \code{test_fn}, and later resumes continue the coroutine from which it yielded last time.
 
 \code{test_fn} first prints \code{func = test_fn, data = 0xaaaabeef}.
 Its for loop iterates 4 times.
 In each iteration,
-it prints the argument obtained by \code{coro_arg}
-(e.g., \code{func = test_fn, i = 0, arg = 0xdeadbeef})
+it prints the argument obtained by \code{coro_arg},
+\code{func = test_fn, i = 0, arg = 0xdeadbeef}
 and calls \code{coro_yield}
 which transfers the control back to the caller through \code{coro_switch}.
-\code{part1} again prints \code{func = part1} and calls \code{coro_resume}.
-This time, the coroutine continues \code{test_fn} right after the point it yielded.
+Once the coroutine resumes,
 \code{test_fn} evaluates \code{f(15 + i)}:
-\code{f} prints \code{func = f, x = 15} and yields again, this time from inside \code{f}.
+\code{f} prints \code{func = f, x = (15+i)} and yields again, this time from inside \code{f}.
 After the next resume, \code{f} returns \code{60 + x},
-and \code{test_fn} prints \code{func = test_fn, f(15 + i) = 75}.
+and \code{test_fn} prints \code{func = test_fn, f(15 + i) = (60+15+i)}.
 Therefore, each iteration yields twice, and the 4 iterations take 8 resumes.
-The 9th resume lets \code{test_fn} print the last value and \code{done.},
-and call \code{coro_return((void*)10)}, which flags the coroutine as completed
-with the result 10 and transfers the control back to \code{part1}.
+The last resume lets \code{test_fn} print the last value and \code{done.},
+and call \code{coro_return}, which sets the flag, \code{complete} as completed with the result 10.
 
-\code{coro_completed} checks the flag, \code{complete}.
-If it suggests the coroutine is completed,
-its result is printed.
+\code{coro_completed} checks \code{complete},
+\code{part1} prints \code{result = 10} if the coroutine is completed.
 
 \question{Explain how \code{coro_resume}, \code{coro_yield},
 and \code{coro_return} are implemented.
