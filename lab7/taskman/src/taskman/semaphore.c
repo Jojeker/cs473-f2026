@@ -1,3 +1,4 @@
+#include "taskman/taskman.h"
 #include <defs.h>
 #include <taskman/semaphore.h>
 
@@ -7,18 +8,39 @@ __global static struct taskman_handler semaphore_handler;
 
 
 struct wait_data {
-    // to be passed as an argument.
-    // what kind of data do we need to put here
-    // so that the semaphore works correctly?
-
+    struct taskman_semaphore* semaphore;
+    int is_up; /* semaphore has upper limit, so its not only about down */
 };
 
+/**
+ *  Semaphore implementation for up and down 
+ *
+ * @returns 1 -> action performed, count changed ;
+ * @returns 0 -> blocked, nothing changed ;
+ *
+ * These semantics match the return vals of 
+ * on_wait and can_resume:
+ * - 1: on_wait    ==> dont_yield, because task can run on
+ *      can_resume ==> we can actually resume task
+ * - 0: on_wait    ==> park task
+ *       can_resume ==> keep task parked
+ *
+ * NOTE: in single-core: this test-and-set is fine, and 
+ *       cant be interrupted, because no interrupt can fire
+ *       that stops the task and/or touches the semaphore.
+ */
 static int impl(struct wait_data* wait_data) {
-    // implement the semaphore logic here
-    // do not forget to check the header file
+    struct taskman_semaphore* s = wait_data->semaphore;
 
+    if(wait_data->is_up){
+        if(s->count >= s->max) { return 0; }
+        s->count++;
+    } else {
+        if(s->count == 0){ return 0;}
+        s->count--;
+    }
 
-    IMPLEMENT_ME;
+    return 1;
 }
 
 static int on_wait(struct taskman_handler* handler, void* stack, void* arg) {
@@ -39,8 +61,6 @@ static void loop(struct taskman_handler* handler) {
     UNUSED(handler);
 }
 
-/* END SOLUTION */
-
 void taskman_semaphore_glinit() {
     semaphore_handler.name = "semaphore";
     semaphore_handler.on_wait = &on_wait;
@@ -60,11 +80,12 @@ void taskman_semaphore_init(
 }
 
 void __no_optimize taskman_semaphore_down(struct taskman_semaphore* semaphore) {
-
-    IMPLEMENT_ME;
+    // stack is saved, no UAF
+    struct wait_data wd = { .semaphore = semaphore, .is_up = 0 };
+    taskman_wait(&semaphore_handler, &wd);
 }
 
 void __no_optimize taskman_semaphore_up(struct taskman_semaphore* semaphore) {
-
-    IMPLEMENT_ME;
+    struct wait_data wd = { .semaphore = semaphore, .is_up = 1 };
+    taskman_wait(&semaphore_handler, &wd);
 }

@@ -193,3 +193,15 @@ build-*
 
 taskman.tar.gz
 taskman-solution.tar.gz
+
+# ---- local tooling / editor garbage ----
+compile_commands.json
+.cache/
+.clangd
+scripts/live.log
+scripts/last-run.log
+scripts/gecko.bak
+scripts/gecko.full
+*.swp
+*~
+.DS_Store
