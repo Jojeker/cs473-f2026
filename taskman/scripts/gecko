@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# gecko - laptop-side client for the remote Gecko board (CS-473).
+#
+# Everything runs over ssh against the lab machine, which runs the `board`
+# tool and its daemons. One ssh connection is kept open in the background
+# (ControlMaster), so repeated commands are fast even on a bad link.
+#
+# Configuration (environment variables):
+#   GECKO_HOST   ssh destination of the lab machine (required)
+#   GECKO_SSH    extra ssh options (optional), e.g. "-p 2222 -J jumphost"
+#   GECKO_PORT   local port for `gecko view` (default 8090)
+#
+# Commands:
+#   gecko flash FILE [--run]   upload a program; --run also starts it
+#   gecko reset                power-cycle the board (~6 s); SDRAM is lost
+#   gecko console              interactive serial console (Ctrl-] to quit)
+#   gecko view                 live screen in your browser (Ctrl-C to stop)
+#   gecko log [-n N]           serial log (default: last 200 lines)
+#   gecko log -f [-n N]        follow the log live, starting from now
+#   gecko status               daemons, board connection, screen freshness
+set -euo pipefail
+
+: "${GECKO_HOST:?set GECKO_HOST to the lab machine, e.g. export GECKO_HOST=user@host}"
+GECKO_PORT="${GECKO_PORT:-8090}"
+BOARD=/usr/local/bin/board
+
+mkdir -p "$HOME/.ssh"
+# shellcheck disable=SC2206
+SSH_PLAIN=(ssh -C -o ServerAliveInterval=15 -o ServerAliveCountMax=3 ${GECKO_SSH:-})
+SSH=("${SSH_PLAIN[@]}"
+     -o ControlMaster=auto
+     -o "ControlPath=$HOME/.ssh/cm-gecko-%C"
+     -o ControlPersist=10m)
+
+# Quote one argument for the remote shell. Works in bash and fish (the lab
+# machine's login shell).
+q() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+
+remote() {           # remote ARG... : run `board ARG...` on the lab machine
+    local cmd=$BOARD a
+    for a in "$@"; do cmd+=" $(q "$a")"; done
+    "${SSH[@]}" "$GECKO_HOST" "$cmd"
+}
+
+usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; }
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  flash|program)
+    [[ $# -ge 1 && -f "$1" ]] || { echo "usage: gecko flash FILE [--run]" >&2; exit 2; }
+    file=$1; shift
+    # Once a program has run to completion the BIOS is gone (main returns, the
+    # CPU spins in crt0), so the upload is silently ignored and `board flash`
+    # still exits 0. Detect that and power-cycle before retrying.
+    out=$(remote flash - "$@" < "$file" || true)
+    [[ -n $out ]] && printf '%s\n' "$out"
+    if [[ $out != *"Download: done"* ]]; then
+      echo "gecko: board did not answer the upload - resetting and retrying once" >&2
+      remote reset >/dev/null 2>&1 || true
+      remote flash - "$@" < "$file"
+    fi
+    ;;
+  reset)   remote reset ;;
+  console)
+    # BOARD_LOG=/dev/null kills the replay: `board console` otherwise dumps the
+    # last 2000 bytes of the shared log on attach, which is indistinguishable
+    # from a live run and is usually somebody else's.
+    # tr -d '\033': uart_glinit transmits a stray 0x1B, and ESC+"P" (from
+    # "Part 1: ...") is a DCS introducer, so the terminal swallows the run.
+    # console only needs STDIN to be a tty for typing, so filtering its stdout
+    # costs nothing. `env` because the remote login shell is fish.
+    "${SSH[@]}" -t "$GECKO_HOST" \
+      "env BOARD_LOG=/dev/null $BOARD console | stdbuf -oL tr -d '\\033'"
+    ;;
+  view)
+    url="http://localhost:$GECKO_PORT/"
+    echo "live view: $url   (Ctrl-C to stop)"
+    ( sleep 2
+      if command -v xdg-open >/dev/null; then xdg-open "$url" >/dev/null 2>&1
+      elif command -v open >/dev/null; then open "$url"
+      fi ) &
+    # own connection (no ControlMaster): a multiplexed client can ignore -N
+    "${SSH_PLAIN[@]}" -N -T -o ControlPath=none -o ExitOnForwardFailure=yes \
+        -L "$GECKO_PORT:localhost:8090" "$GECKO_HOST" < /dev/null
+    ;;
+  log)
+    # -f follows from NOW. The board log is shared and rolling, so the usual
+    # 50-line dump is normally the tail of a previous run and reads exactly
+    # like a live run that did nothing.
+    follow=0; has_n=0; args=()
+    for a in "$@"; do
+      case "$a" in
+        -f|--follow) follow=1; args+=(-f) ;;
+        -n)          has_n=1;  args+=(-n) ;;
+        *)                     args+=("$a") ;;
+      esac
+    done
+    if (( follow )); then
+      (( has_n )) || args+=(-n 0)
+      echo "--- following board log live (Ctrl-C to stop) ---" >&2
+      cmd=$BOARD" log"; for a in "${args[@]}"; do cmd+=" $(q "$a")"; done
+      cmd+=" | stdbuf -oL tr -d '\\033'"
+      # No pty when redirected to a file -> remote stdout is a pipe and goes
+      # 4KB block-buffered, so a whole 2KB run can sit there unseen.
+      ttyflag=(); [[ -t 1 ]] && ttyflag=(-t) || cmd="stdbuf -oL $cmd"
+      # Own connection: a long-lived follow riding the shared ControlMaster
+      # goes silent forever, with no error, if that master's TCP dies.
+      "${SSH_PLAIN[@]}" "${ttyflag[@]}" -o ControlPath=none "$GECKO_HOST" "$cmd"
+    else
+      # one full run of the taskman program is ~45 lines; 50 cut it in half
+      (( has_n )) || args+=(-n 200)
+      remote log "${args[@]}"
+    fi
+    ;;
+  status)  remote status ;;
+  help|-h|--help) usage ;;
+  *) echo "gecko: unknown command '$cmd' (gecko help)" >&2; exit 2 ;;
+esac
