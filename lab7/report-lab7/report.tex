@@ -125,6 +125,33 @@
 %=======================================================================
 \section{Part 1: Coroutine}
 \question{Briefly explain the difference between the following concepts:}
+
+\textbf{Concurrency and Parallelism.}
+Concurrency refers to a system property for which several computations are executed concurrently. One computation's lifetime overlaps the lifetime of other computations.
+Computations are not sequential, but interleaved and do not happen at the same instant.
+Parallelism refers to a system property in which several computations are carried out simultaneously on different physical processors.
+Parallelism hinges in the availability of multiple CPUs.
+Concurrency and parallelism are not mutually exclusive:
+parallelism can leverage concurrency per CPU core.
+
+\noindent\textbf{Cooperative Multitasking and Pre-Emptive Multitasking.}
+Cooperative multitasking assumes an execution model in which a computation \textit{cooperatively} decides to yield its execution in favor of executing another computation.
+Pre-Emptive multitasking assumes an execution model in which a computation can be \textit{interrupted non-cooperatively}.
+Cooperative multitasking requires computations to yield in finite time in order to not starve the remaining computations.
+Pre-Emptive multitasking does not require this.
+
+\noindent\textbf{Threads and Coroutines.}
+Coroutines are computations which can yield and resume their execution to enable concurrent computation and subsequently cooperative multitasking.
+Coroutines do not require synchronization primitives such as mutexes or semaphores to guard critical sections (when executed unparallelized) .
+Threads also enable concurrency, but typically pre-emptively multitasked and require synchronization primitives because they share resources such as memory, executable code and dynamically allocated variables.
+
+\noindent\textbf{Stackful and Stackless Coroutines.}
+Stackful and stackless coroutines differ in terms of when they can yield:
+stackful coroutines can yield and resume within nested stackframes, whereas stackless coroutines can do so only from the outermost function in the computation.
+Stackless coroutines do not require saving the stack after yielding, however they require saving their state out-of-band in dynamic memory.
+Stackful coroutines enable more flexible yielding for the coroutine developer at the expense of saving the stack per coroutine.
+
+
 \question{Compile and execute the project.
 Compare and relate the program output with the program source code \code{src/part1.c}.
 Explain the role of each \code{coro_} function call.}
@@ -133,14 +160,45 @@ Explain the role of each \code{coro_} function call.}
 Fig.~\ref{fig:part1-output} shows the program output.
 \begin{figure}[h!]
   \centering
-  \includegraphics[width=0.8\linewidth]{figure/part1-output.pdf}
+\begin{lstlisting}[style=asm]
+Download: done
+Jumping to programm
+Part 1: Coroutines
+func = part1
+func = test_fn, data = 0xaaaabeef
+func = test_fn, i = 0, arg = 0xdeadbeef
+func = part1
+func = f, x = 15
+func = part1
+func = test_fn, f(15 + i) = 75
+func = test_fn, i = 1, arg = 0xdeadbeef
+func = part1
+func = f, x = 16
+func = part1
+func = test_fn, f(15 + i) = 76
+func = test_fn, i = 2, arg = 0xdeadbeef
+func = part1
+func = f, x = 17
+func = part1
+func = test_fn, f(15 + i) = 77
+func = test_fn, i = 3, arg = 0xdeadbeef
+func = part1
+func = f, x = 18
+func = part1
+func = test_fn, f(15 + i) = 78
+done.
+result = 10
+Part 2.1: Single-core Task Manager Implementation
+now executing: part2_1
+\end{lstlisting}
   \caption{The program output of \code{src/part1.c}.}
   \label{fig:part1-output}
 \end{figure}
 
 First, \code{part1} runs and prints \code{Part 1: Coroutines}.
-\code{coro_glinit} sets r10 to 0, which is important for \code{coro_resume}
+\code{coro_glinit} sets register \code{r10}, the thread-local-storage, to 0, which is important for \code{coro_resume}
 that ensures there is no coroutine running at the time.
+The convention taken is that \code{r10} is set to zero, if not executing a coroutine, i.e. in the main execution context.
 
 A coroutine keeps its state in a struct \code{coro_data}
 which consists of five fields:
@@ -150,12 +208,14 @@ which consists of five fields:
         which is used when the control returns from the coroutine to the caller;
   \item \code{arg} stores the argument given to \code{coro_init};
   \item \code{complete} stores the flag set to 1 if the coroutine is completed, to 0 otherwise;
-  \item \code{result} stores the resulting value passed to \code{coro_return}.
+  \item \code{result} stores the resulting value passed from \code{coro_return}.
 \end{itemize}
 
 \code{coro_init} initializes a coroutine whose stack is where the pointer \code{stack0} points to.
 The initial \code{coro_sp} is set at the memory address of the stack plus the stack size,
-then 12 words, 4 bytes each are reserved for \code{coro_switch},
+minus 12 times 4 (total: 36) bytes.
+The 12 words are allocated and assumed zero at initialization (cf. \code{__global static char stack0[1024];}. 
+When the coroutine starts, the register contents are ``restored'' with zero during \code{coro_switch},
 which we explain in detail in Q.~\ref{q:coro-switch}.
 Then all values of \code{coro_data} are initialized accordingly.
 
@@ -163,7 +223,7 @@ Then all values of \code{coro_data} are initialized accordingly.
 The caller explicitly passes the stack,
 while the coroutine passes \code{NULL}, and \code{CORO_SELF} finds the stack through r10.
 Then it returns a pointer to the data region right after the header of \code{coro_data}.
-\code{part1} writes 0xAAAABEEF into this region, 
+\code{part1} writes \code{0xaaaabeef} into this region, 
 so \code{test_fn} prints \code{data = 0xaaaabeef} when it reads the region back with \code{coro_data(NULL)}.
 
 The caller's for loop iterates 9 times.
@@ -172,9 +232,9 @@ The first resume starts \code{test_fn}, and later resumes continue the coroutine
 
 \code{test_fn} first prints \code{func = test_fn, data = 0xaaaabeef}.
 Its for loop iterates 4 times.
-In each iteration,
+In each iteration (\code{<iter>}),
 it prints the argument obtained by \code{coro_arg},
-\code{func = test_fn, i = 0, arg = 0xdeadbeef}
+\code{func = test_fn, i = <iter>, arg = 0xdeadbeef}
 and calls \code{coro_yield}
 which transfers the control back to the caller through \code{coro_switch}.
 Once the coroutine resumes,
@@ -196,10 +256,10 @@ These functions are defined in \code{src/coro/coro.c}.}
 
 \textbf{\code{coro_resume}} takes the stack of the coroutine \code{stack0} as input
 by which the pointer to \code{coro_data} is loaded.
-\code{CORO_SELF} fetches the value in r10 and 
-ensures that the value is \code{NULL}, i.e., itself is called by the caller.
-If \code{coro->complete} is 1, the coroutine has already completed, so it returns.
-\code{CORO_SET_SELF(coro)} asigns to r10 the stack pointer to the coroutine's stack.
+\code{CORO_SELF} loads the value from register \code{r10} and 
+ensures that the value is \code{NULL}, i.e., itself is called from the main execution context, outside a coroutine.
+If \code{coro->complete} is 1, the coroutine has already terminated, so no action is performed.
+\code{CORO_SET_SELF(coro)} asigns to \code{r10} the stack pointer to the coroutine's stack.
 \code{coro_switch} transfers the control from the caller to the coroutine.
 Once the coroutine yields, the control returns back to the line of \code{CORO_SET_SELF(NULL)} which sets r10 to \code{NULL} to flag no coroutine executing any more.
 
@@ -210,9 +270,9 @@ and again, ensures that itself is called by the coroutine.
 It flags \code{self->complete} and asign the input result to \code{self->result},
 then calls \code{coro_yield}.
 
-\question{What is the intended role of processor register r10 according to the architecture manual? What purpose does it serve in the coroutine library implementation?}
-By the architecture manual, r10 is intended to store the context of the thread currently running on the CPU.
-In this lab, r10 stores NULL if no coroutine is running and the pointer to the coroutine's stack if the coroutine is running, which corresponds to the thread in the manual.
+\question{What is the intended role of processor register \code{r10} according to the architecture manual? What purpose does it serve in the coroutine library implementation?}
+By the architecture manual, \code{r10} is intended to store the context of the thread currently running on the CPU (Thread-Local-Storage).
+In this lab, \code{r10} stores \code{NULL} if no coroutine is running and the pointer to the coroutine's stack if the coroutine is running, which corresponds to the thread in the manual.
 
 \question{Explain how \code{coro_switch} is implemented. 
 What registers does it save? 
@@ -221,12 +281,13 @@ It is declared in \code{src/coro/coro.c} and defined in \code{src/coro/coro.s}.}
 \code{coro_switch} switches the control between the caller and the coroutine.
 We call the context that gives up control the old context 
 and the one that receives it the new context. 
-In \code{coro_resume}, the old context is the caller and the new one is the coroutine. In \code{coro_yield}, it is the other way around.
+In \code{coro_resume}, the old context is the caller (main execution) and the new one is the coroutine.
+In \code{coro_yield}, it is the other way around.
 
-\code{coro_switch} takes two arguments, passed to r3 and r4:
+\code{coro_switch} is implemented in assembly, as it saves and restores the context and must have precise control over the order in which registers are pushed to the stack and popped later.
+It takes two arguments, passed to r3 and r4 (calling convention):
 \code{void *sp} is the stack pointer of the new context;
 And \code{void **old_sp} is the pointer to where the stack pointer of the old context will be saved.
-Structurally, %% say something summarizing.
 
 Now, r1 points to the stack pointer of the old context.
 First, \code{l.addi r1, r1, -0x2C} subtracts 44 bytes for 11 words, 4 bytes each from r1,
@@ -242,7 +303,7 @@ and \code{l.sw 0x2C(r1), r30} further stores the supervision register in r30 int
 and \code{l.lwz r9, 0x00(r1)} loads the first word of the new context's saved stack space into the link register r9.
 From \code{l.lwz r2, 0x04(r1)} to \code{l.lwz r28, 0x24(r1)},
 the stack of the new context saved in the stack space expanding from r1 is loaded into the registers \code{r2, r14, \dots r30}.
-\code{l.ori r30, r30, 0x04} sets bit 2 (IEE) of the saved supervision register, so that interrupts are enabled when the new context runs.
+\code{l.ori r30, r30, 0x04} sets bit 2 (interrupt enable bit; IEE) of the saved supervision register, so that interrupts are enabled when the new context runs.
 \code{l.mtspr r0, r30, 17} copies the modified word in r30 into the supervision register,
 and \code{l.lwz r30, 0x28(r1)} restores r30 itself from the stack of the new context.
 
@@ -250,5 +311,129 @@ Finally, \code{l.jr r9} jumps to where the link register r9 points to,
 i.e., the return address of the new context.
 In the branch delay slot of this jump, 
 \code{l.addi r1, r1, 0x2C} frees the reserved stack space.
+
+\section{Part 2.1: Single-core Task Manager}
+
+\question{Is \code{data->running} necessary for a single-core implementation?}
+
+The \code{running} flag per task is intended to mark that a task is executing on a CPU.
+\code{running} is set to 1 while \code{coro_resume} is runinng and has not yet returned.
+In the single-core implementation, \code{taskman_loop} is the only context which can resume tasks.
+While it is in \code{coro_resume}, the contract under which it executes, does not permit it to iterate over the \code{taskman} tasks array and read or alter the \code{running} flag.
+The \textit{single} \code{taskman_loop} is the \textit{only instance} which can test, set and clear the bit.
+The only re-entrancy which could lead to having two \code{running} tasks would be from resuming a coroutine from a coroutine.
+However, this is rejected with the \code{CORO_SELF} check in \code{coro_resume}.
+
+The field is intended for the multi-core case: when two cores iterate over the \code{taskman} task array, without this flag, a core cannot determine whether a task is already executing or not. 
+Without the flag, two cores could execute the same task code on the same stack.
+To omit this hazard and assign ownership of a task over its execution, the running flag is used.
+
+\question{Read the \code{support/src/locks.c} file and explain how the lock mechanism works.}
+
+The locks are an array of \code{NR_OF_LOCKS} bytes at \code{LOCKS_START_ADDRESS} which is SSRAM that is reachable by both cores via one arbitrated bus.
+A lock value of 0 means free, while \code{i} means that it is owned by CPU \code{i}, where \code{i} is read from special purpose register 9.
+
+\code{get_lock} spins on the \code{l.cas rD, rA, rB, I} \textit{check-and-swap} instruction.
+The instruction compares the byte stored at \code{rA} against the immediate \code{I}, writes \code{rB} if \code{rA == I} and places the found value in \code{rD}.
+For \code{get_lock}, the immediate is 0 and \code{rB} is the \code{CPUid} which attempts to acquire the lock.
+The locking works as a spin-lock, i.e. the waiting core does not yield.
+The \code{l.cas} instruction is atomic: as soon as the requesting core receives its \code{requestBus} grant, it performs read, comparison as well as write before giving up access with \code{endTransaction}.
+
+\code{release_lock} checks that the releasing core ID matches the lock it is releasing to ensure correct ownership.
+Since only one core/owner can hold the lock at a time, the release is performed by a plain store.
+
+\question{Identify possible
+race conditions. What lines require inserting
+\code{TASKMAN_LOCK} and \code{TASKMAN_RELEASE} primitives to prevent these
+race conditions?}
+
+The \code{taskman} object is implemented as a singleton, i.e. the state is shared for two running \code{taskman_loop}s.
+Every field of \code{taskman} and every tasks \code{task_data} is shared.
+Whenever, one of these fields is accessed by reading or writing, locking has to ensure that the state is well-defined.
+
+Below, we enumerate a list of race conditions that could occur:
+
+\begin{enumerate}
+    \item \textit{Coroutine state itself can be corrupted.}\\
+        Two cores might decide to resume the same task. 
+        If both switch to the same stack, the stack gets corrupted and crashes e.g. on illegal instruction.
+
+    \item \textit{The \code{stack_offset} can be out-of-date.}\\
+        If two \code{taskman_spawn}s occur at the same time, the bump allocator might read the same offset twice and two stacks would share the same offset.
+        As above, this leads to memory corruption in tasks.
+    \item \textit{The tasks' \code{wait.handler} and \code{wait.arg} can lead to early resumption.}\\
+        When \code{taskman_wait} sets these fields, the \code{taskman_loop} could read a stale \code{NULL}, which would lead to early resumption. 
+        A task would be resumed although it was supposed to be parking.
+    \item \textit{Handler state, e.g. \code{semaphore.count}, \code{uart} ring and owner, can become stale.}\\
+        Inside two \code{taskman_loop}s, both could run the respective \code{loop} functions of the handlers and corrupt handler state.
+        As a result, some tasks might not get resumed (lost wakeup) or input is delivered multiple times.
+    \item \textit{\code{should_stop} might be picked up too late.}\\
+        When the \code{taskman} is shut down, a stale read could lead to advancing the execution more than intended, leading to inconsistent results or memory corruption in tasks.
+    \item \textit{Out of sync \code{handlers} and \code{handlers_count}.}\\
+        For handlers which are possibly registered later at runtime, the modification of the \code{handlers} and the count could lead to missing handler loops e.g. in \code{taskman_loop}. This issue is already handled by registering handlers before CPU2 starts, however a lock is safer.
+\end{enumerate}
+
+
+The race conditions are addressed by applying \code{TASKMAN_LOCK} whenever \code{taskman} or \code{task_data} is touched.
+A lock is never held over a context switch, since this would impair the other core from context switching.
+We adjust five functions:
+
+\begin{itemize}
+    \item \textit{\code{taskman_spawn}.}\\
+        The whole body after the sanity check is protected by a lock.
+        The bump allocation, coro creation and publication into \code{taskman}'s \code{tasks[]} array is atomic.
+        The \code{coro_init} must not be necessarily in the critical section; we keep it in for simplicity.
+    \item  \textit{\code{taskman_wait}.}\\
+        We add one critical section around \code{on_wait}, as it might change handler state.
+        We also protect the \code{wait.{handler,arg}} writes before and after resuming.
+        We require \code{coro_yield} outside the critical section as it performs context a switch.
+    \item \textit{\code{taskman_loop}.}\\
+        We add three critical sections: (i) deciding and claiming the next task to execute, (ii) clearing the claim after unlocking and \code{coro_resume}ing it and (iii) executing all handler loops and deciding whether to terminate (cf. \code{should_stop}) the \code{taskman_loop}.
+    \item \textit{\code{taskman_register,taskman_stop}.}\\
+        These functions touch \code{taskman} state and are therefore locked.
+\end{itemize}
+
+
+We inspect the output of our implementation in Figure~\ref{fig:dual-core} while observing the bouncing ball on the board's LED matrix.
+No task appears twice during an execution, which shows (empirically) mutual exclusion.
+Also, the \code{cpu id} of a task changes between rounds, which shows that tasks are shared between the cores and not statically assigned.
+We flip the alternation because we run five tasks on two cores.
+
+
+\begin{figure}
+\begin{lstlisting}[style=asm]
+Part 2.2: Dual-core Task Manager Implementation
+  CPU with id 1 is working!
+  CPU with id 2 is working!
+  print_task: arg = task1, cpu id = 1
+  print_task: arg = task2, cpu id = 2
+  print_task: arg = task3, cpu id = 1
+  print_task: arg = task4, cpu id = 2
+  bouncing_ball_task
+  print_task: arg = task1, cpu id = 2
+  print_task: arg = task2, cpu id = 1
+  print_task: arg = task3, cpu id = 2
+  print_task: arg = task4, cpu id = 1
+  print_task: arg = task1, cpu id = 1
+  print_task: arg = task2, cpu id = 2
+  print_task: arg = task3, cpu id = 1
+  print_task: arg = task4, cpu id = 2
+  print_task: arg = task1, cpu id = 2
+  print_task: arg = task2, cpu id = 1
+  print_task: arg = task3, cpu id = 2
+  print_task: arg = task4, cpu id = 1
+  print_task: arg = task1, cpu id = 1
+  print_task: arg = task2, cpu id = 2
+  print_task: arg = task3, cpu id = 1
+  print_task: arg = task4, cpu id = 2
+  print_task: arg = task1, cpu id = 2
+  print_task: arg = task2, cpu id = 1
+  print_task: arg = task3, cpu id = 2
+  print_task: arg = task4, cpu id = 1
+\end{lstlisting}
+    \caption{Dual core Execution log.}
+    \label{fig:dual-core}
+\end{figure}
+
 
 \end{document}
