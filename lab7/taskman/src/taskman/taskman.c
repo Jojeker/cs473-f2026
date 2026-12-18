@@ -81,6 +81,11 @@ void* taskman_spawn(coro_fn_t coro_fn, void* arg, size_t stack_sz) {
     // (0) basic sanity checks 
     // fn must be valid, and task must be spawnable
     die_if_not(coro_fn != NULL);
+
+    // we start fiddling with taskman singleton here
+    // locking twice is not of use, spawn is not so hot.
+    TASKMAN_LOCK();
+
     die_if_not(taskman.tasks_count < TASKMAN_NUM_TASKS);
     die_if_not(stack_sz <= TASKMAN_STACK_SIZE - taskman.stack_offset);
 
@@ -128,17 +133,31 @@ void* taskman_spawn(coro_fn_t coro_fn, void* arg, size_t stack_sz) {
     taskman.tasks[taskman.tasks_count] = task_stack;
     taskman.tasks_count++;
 
+    // taskman updated, other core can pick up
+    TASKMAN_RELEASE();
+
     return task_stack;
 }
 
 void taskman_loop() {
 
-    while (!taskman.should_stop) {
+    while (1) {
 
+        // Lock when reading stop
+        TASKMAN_LOCK();
+        int should_stop = taskman.should_stop;
+        if(should_stop){
+            // release every ret
+            TASKMAN_RELEASE();
+            return;
+        }
+        
         // (a) Call the `loop` functions of all the wait handlers.
+        // Only one CPU should be allowed to do it at a time
         for(size_t hi = 0; hi < taskman.handlers_count; hi++){
             taskman.handlers[hi]->loop(taskman.handlers[hi]);
         }
+        TASKMAN_RELEASE();
 
         // (b) Iterate over all the tasks, and resume them if.
         //        * The task is not complete.
@@ -147,27 +166,47 @@ void taskman_loop() {
 
         // Important: need to re-read count in 
         // loop because it can grow
-        for(size_t ti = 0; ti < taskman.tasks_count; ti++){
+        for(size_t ti = 0; ti < TASKMAN_NUM_TASKS; ti++){
+
+            // task count can change with dynamic spawn
+            // so we gotta make sure we read it fresh
+            TASKMAN_LOCK();
+            size_t taskman_count = taskman.tasks_count;
+
+            if(ti >= taskman_count){
+                TASKMAN_RELEASE();
+                break;
+            }
+            
             void* task_stack = taskman.tasks[ti];
             struct task_data* td = coro_data(task_stack);
 
-            // Scheduler does not care about the result
-            // Whoever wants to know and has the task
-            // stack handle just asks again.
-            if(coro_completed(task_stack, NULL)){ continue; }
-            
-            // Not blocked: resume right away
-            if(td->wait.handler == NULL){
-                coro_resume(task_stack);
-            } 
-            // Blocked: can we resume?
-            // If so, then clear the handler before
-            else if (td->wait.handler->can_resume(
-                td->wait.handler, task_stack, td->wait.arg
-            )) {
-               coro_resume(task_stack);
+            int claimed = 0;
+
+            // must be running to be claimable
+            if(td->running == 0 && !coro_completed(task_stack, NULL)) {
+                // yielded task can be claimed right away
+                if(td->wait.handler == NULL){
+                    claimed = 1;
+                } else {
+                    // we claim if it is resumable
+                    claimed = td->wait.handler->can_resume(td->wait.handler, task_stack, td->wait.arg);
+                }
             }
-            
+
+            // set running if we could claim it
+            if(claimed){ td->running = 1; }
+
+            // taskman related modifications stop here
+            TASKMAN_RELEASE();
+
+            if(claimed){
+                coro_resume(task_stack);
+
+                TASKMAN_LOCK();
+                td->running = 0;
+                TASKMAN_RELEASE();
+            }
         }
     }
 }
@@ -180,33 +219,53 @@ void taskman_stop() {
 
 void taskman_register(struct taskman_handler* handler) {
     die_if_not(handler != NULL);
+
+    TASKMAN_LOCK();
+    
     die_if_not(taskman.handlers_count < TASKMAN_NUM_HANDLERS);
 
     taskman.handlers[taskman.handlers_count] = handler;
     taskman.handlers_count++;
+    TASKMAN_RELEASE();
 }
 
 void taskman_wait(struct taskman_handler* handler, void* arg) {
     void* stack = coro_stack();
     struct task_data* task_data = coro_data(stack);
 
+    TASKMAN_LOCK();
+
     // contract: returns 0 if should wait (yield)
     // otherwise - fast path skip..
     // (handler NULL means we unconditionally yield, cf. taskman_yield)
-    if(handler && handler->on_wait(handler, stack, arg))
+    int ready = (handler != NULL) && handler->on_wait(handler, stack, arg);
+
+    // task not ready: handler says we gotta wait; especially if we yield (hanlder == NULL).
+    // need to record why we are sleeping, and we make sure its locked because
+    // can_resume checks it too
+    if(!ready){
+        task_data->wait.handler = handler;
+        task_data->wait.arg = arg;
+    }
+
+    TASKMAN_RELEASE();
+
+    // No need to wait, task is already unblocked
+    if(ready)
         return;
 
-    // save why we yield
-    task_data->wait.handler = handler;
-    task_data->wait.arg = arg;
-
     // park coroutine
+    // LOCK: we should not lock accross context switch otherwise
+    // we kill the kill the taskman
     coro_yield();
 
     // Continuing, so by definition not blocked; clear
     // I think it cleaner than in the loop
+    // Need to lock here because we touch taskmanager metadata
+    TASKMAN_LOCK();
     task_data->wait.handler = NULL;
     task_data->wait.arg = NULL;
+    TASKMAN_RELEASE();
 }
 
 void taskman_yield() {
